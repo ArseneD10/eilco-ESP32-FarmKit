@@ -1,0 +1,27 @@
+[project]
+name = "projet-electronique"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "curl-cffi>=0.16.3",
+    "fastapi>=0.143.2",
+    "joblib>=1.4.2",
+    "numpy>=2.5.4",
+    "pandas>=3.1.0",
+    "python-multipart>=0.0.20",
+    "python-telegram-bot>=21.6",
+    "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
+    "torch>=2.14.1",
+    "torchvision>=0.29.1",
+    "uvicorn>=0.54.0",
+]
+
+[dependency-groups]
+dev = ["httpx>=0.28.0", "pytest>=8.3.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
