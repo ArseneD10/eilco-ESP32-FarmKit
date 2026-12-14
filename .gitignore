@@ -17,3 +17,7 @@ data/
 .env.*
 *.png
 *.jpg
+
+# Firmware ESP32
+firmware/smart_farm/secrets.h
+.pio/
