@@ -91,7 +91,7 @@ La carte parle à `POST /rpc`. Les routes historiques restent disponibles pendan
 | `GET /weather/predict` | Moyenne de nuit prévue, ou `not_ready` |
 | `GET /weather/status` | Heures reçues et profondeur de l’historique |
 
-Une image déposée dans `data/camera/` est classée sur le Mac. Si le label est dangereux, le `tick` suivant peut renvoyer `alert` sur le relais `alarme`.
+Une image déposée dans `data/camera/` est classée sur le Mac. Label dangereux → `alert` on ; sinon → `alert` off sur le relais `alarme` (si l’état carte doit encore changer). Sans image ni modèle, aucune décision vision.
 
 Au démarrage, l’API charge les modèles et amorce l’historique Open-Meteo (archive plus les derniers jours). Les mesures envoyées par la carte ne sont pas écrasées par Open-Meteo.
 
@@ -100,6 +100,8 @@ Lancer le serveur :
 ```bash
 uv run python main.py
 ```
+
+Interface live (SSE) : ouvrir [http://127.0.0.1:8000/dashboard](http://127.0.0.1:8000/dashboard) — température / humidité du dernier tick, états des composants, dernière action renvoyée à la carte, file d’ordres et journal RPC.
 
 Réexporter les modèles si les poids manquent :
 

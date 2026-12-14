@@ -9,8 +9,10 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from src.brain.camera import DirectoryCamera
+from src.brain.live import LiveState
 from src.brain.service import Brain
 from src.config import TIMEZONE
+from src.dashboard.routes import mount_dashboard
 from src.vision.inference import VisionInference
 from src.weather.service import WeatherService
 
@@ -31,15 +33,24 @@ def create_app(
     weather: WeatherService | None = None,
     vision: VisionInference | None = None,
     brain: Brain | None = None,
+    live: LiveState | None = None,
     bootstrap_weather: bool = True,
     load_vision: bool = True,
 ) -> FastAPI:
     weather_service = weather or WeatherService()
     vision_inference = vision or VisionInference()
-    brain_service = brain or Brain(weather=weather_service, camera=DirectoryCamera(vision=vision_inference))
+    live_state = live or (brain.live if brain is not None else LiveState())
+    brain_service = brain or Brain(
+        weather=weather_service,
+        camera=DirectoryCamera(vision=vision_inference),
+        live=live_state,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        import asyncio
+
+        brain_service.live.bind_loop(asyncio.get_running_loop())
         weather_service.load_models()
         if bootstrap_weather:
             inserted = weather_service.bootstrap_openmeteo()
@@ -59,6 +70,7 @@ def create_app(
         return {
             "status": "success",
             "message": "Connecté avec succès depuis un autre appareil !",
+            "dashboard": "/dashboard",
         }
 
     @app.post("/rpc")
@@ -106,6 +118,7 @@ def create_app(
     def weather_status():
         return weather_service.status()
 
+    mount_dashboard(app, brain_service)
     return app
 
 

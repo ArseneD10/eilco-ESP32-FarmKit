@@ -67,7 +67,7 @@ class BoardMock:
 def _app(tmp_path: Path, camera: FakeCamera | None = None) -> TestClient:
     weather = WeatherService(store=WeatherStore(tmp_path / "weather.db"))
     brain = Brain(weather=weather, camera=camera, db_path=tmp_path / "brain.db")
-    app = create_app(weather=weather, brain=brain, bootstrap_weather=False, load_vision=False)
+    app = create_app(weather=weather, brain=brain, live=brain.live, bootstrap_weather=False, load_vision=False)
     return TestClient(app)
 
 
@@ -187,3 +187,23 @@ def test_camera_alert_precedes_queue_unless_relay_already_on(tmp_path: Path):
         again = board.tick()
         assert again["function"] == "alert"
         assert board.components["alarme"] is True
+
+
+def test_camera_clear_turns_alarm_off_when_no_longer_danger(tmp_path: Path):
+    camera = FakeCamera()
+    with _app(tmp_path, camera=camera) as client:
+        board = BoardMock(client, {"alarme": True, "pompe": False})
+        board.tick()
+
+        camera.alert = {
+            "function": "alert",
+            "kwargs": {"on": False, "reason": "passant", "name": "alarme"},
+        }
+        cleared = board.tick()
+        assert cleared["function"] == "alert"
+        assert cleared["kwargs"]["on"] is False
+        assert board.components["alarme"] is False
+
+        quiet = board.tick()
+        assert quiet["function"] == "noop"
+        assert board.components["alarme"] is False

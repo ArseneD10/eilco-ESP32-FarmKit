@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.brain.camera import DirectoryCamera
+from src.brain.live import LiveState
 from src.brain.store import CommandStore
 from src.config import ALERT_COMPONENT, BRAIN_DB_PATH, TIMEZONE
 from src.weather.service import WeatherService
@@ -18,11 +19,16 @@ class Brain:
         weather: WeatherService | None = None,
         camera: DirectoryCamera | None = None,
         db_path: Path | None = None,
+        live: LiveState | None = None,
     ) -> None:
         self.weather = weather or WeatherService()
         self.camera = camera
         self.store = CommandStore(db_path or BRAIN_DB_PATH)
         self.components = self.store.load_components()
+        self.live = live or LiveState()
+        if self.components:
+            self.live.components = dict(self.components)
+        self.live.set_queue_size(self.store.count())
 
     def handle(self, function: str, kwargs: dict | None = None) -> dict:
         kwargs = dict(kwargs or {})
@@ -34,11 +40,21 @@ class Brain:
             "enqueue": self._enqueue,
         }.get(function)
         if handler is None:
-            return {"status": "error", "function": "noop", "kwargs": {"detail": "unknown function"}}
-        try:
-            return handler(kwargs)
-        except ValueError as exc:
-            return {"status": "error", "function": "noop", "kwargs": {"detail": str(exc)}}
+            response = {"status": "error", "function": "noop", "kwargs": {"detail": "unknown function"}}
+        else:
+            try:
+                response = handler(kwargs)
+            except ValueError as exc:
+                response = {"status": "error", "function": "noop", "kwargs": {"detail": str(exc)}}
+        self.live.record_rpc(function, kwargs, response)
+        self.live.set_queue_size(self.store.count())
+        if function == "status" and response.get("status") == "ok":
+            weather = (response.get("kwargs") or {}).get("weather")
+            if isinstance(weather, dict):
+                self.live.set_weather_status(weather)
+        if function == "predict_night" and response.get("status") == "ok":
+            self.live.set_prediction(response.get("kwargs") or {})
+        return response
 
     def _ping(self, kwargs: dict) -> dict:
         return {"status": "ok", "function": "pong", "kwargs": {}}

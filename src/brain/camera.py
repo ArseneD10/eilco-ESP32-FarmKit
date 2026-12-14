@@ -16,17 +16,21 @@ class DirectoryCamera:
         self.vision = vision or VisionInference()
 
     def latest_alert(self) -> dict | None:
+        """Vision decision for the alarm relay.
+
+        Danger → alert on. Any other classified label → alert off.
+        Returns None only when there is no model or no frame (no decision).
+        """
         if self.vision.model is None:
             return None
         frame = self._newest_frame()
         if frame is None:
             return None
         result = self.vision.predict_bytes(frame.read_bytes())
-        if result["action"] != "danger":
-            return None
+        on = result["action"] == "danger"
         return {
             "function": "alert",
-            "kwargs": {"on": True, "reason": result["label"], "name": ALERT_COMPONENT},
+            "kwargs": {"on": on, "reason": result["label"], "name": ALERT_COMPONENT},
         }
 
     def _newest_frame(self) -> Path | None:

@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cerveau — live</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #e8eef2;
+      --bg-deep: #d5e0e8;
+      --ink: #15262f;
+      --muted: #5a6f7a;
+      --line: #b7c8d2;
+      --panel: rgba(255, 255, 255, 0.72);
+      --accent: #0f766e;
+      --accent-soft: #ccfbf1;
+      --warn: #b45309;
+      --danger: #b91c1c;
+      --ok: #15803d;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+      --sans: "DM Sans", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: var(--sans);
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #c5dde8 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #d7ebe4 0%, transparent 50%),
+        linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%);
+    }
+
+    .shell {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 3rem;
+    }
+
+    header {
+      display: grid;
+      gap: 0.35rem;
+      margin-bottom: 1.75rem;
+      animation: rise 0.55s ease-out both;
+    }
+
+    .brand {
+      font-size: clamp(2rem, 5vw, 3rem);
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1;
+    }
+
+    .tagline {
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 36rem;
+    }
+
+    .live-row {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      margin-top: 0.75rem;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 0.65rem;
+      height: 0.65rem;
+      border-radius: 50%;
+      background: var(--warn);
+      box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.35);
+      transition: background 0.25s ease;
+    }
+    .dot.on {
+      background: var(--accent);
+      animation: pulse 1.6s ease-out infinite;
+    }
+
+    .grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(12, 1fr);
+    }
+
+    .panel {
+      grid-column: span 12;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(8px);
+      padding: 1rem 1.1rem 1.15rem;
+      animation: rise 0.6s ease-out both;
+    }
+    .panel:nth-child(1) { animation-delay: 0.05s; }
+    .panel:nth-child(2) { animation-delay: 0.1s; }
+    .panel:nth-child(3) { animation-delay: 0.15s; }
+    .panel:nth-child(4) { animation-delay: 0.2s; }
+    .panel:nth-child(5) { animation-delay: 0.25s; }
+
+    @media (min-width: 800px) {
+      .span-4 { grid-column: span 4; }
+      .span-6 { grid-column: span 6; }
+      .span-8 { grid-column: span 8; }
+      .span-12 { grid-column: span 12; }
+    }
+
+    h2 {
+      margin: 0 0 0.85rem;
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .metric {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+    .metric strong {
+      font-size: clamp(1.6rem, 3vw, 2.1rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric span { color: var(--muted); font-size: 0.9rem; }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .chip {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 0.4rem 0.65rem;
+      border: 1px solid var(--line);
+      background: #fff;
+    }
+    .chip.on {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .chip.off { color: var(--muted); }
+
+    .action {
+      font-family: var(--mono);
+      font-size: 0.95rem;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .action .fn { color: var(--accent); font-weight: 500; }
+    .action.empty { color: var(--muted); }
+
+    .log {
+      max-height: 280px;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+    }
+    .log-item {
+      display: grid;
+      grid-template-columns: 11rem 1fr;
+      gap: 0.75rem;
+      padding: 0.45rem 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .log-item time { color: var(--muted); }
+    .log-item .kind { color: var(--ink); }
+    .flash {
+      animation: flash 0.55s ease;
+    }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.4); }
+      70% { box-shadow: 0 0 0 10px rgba(15, 118, 110, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0); }
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes flash {
+      from { background: var(--accent-soft); }
+      to { background: transparent; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">Cerveau</div>
+      <p class="tagline">Flux live des ticks, états de composants et ordres renvoyés à la carte.</p>
+      <div class="live-row">
+        <span class="dot" id="liveDot"></span>
+        <span id="liveLabel">connexion…</span>
+        <span id="versionLabel"></span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="panel span-4">
+        <h2>Climat (dernier tick)</h2>
+        <div class="metrics">
+          <div class="metric">
+            <strong id="temp">—</strong>
+            <span>°C</span>
+          </div>
+          <div class="metric">
+            <strong id="hum">—</strong>
+            <span>% HR</span>
+          </div>
+        </div>
+        <p class="tagline" style="margin:0.9rem 0 0;font-size:0.85rem" id="tickAt">aucune mesure</p>
+      </section>
+
+      <section class="panel span-4">
+        <h2>Composants</h2>
+        <div class="chips" id="components"><span class="chip off">aucun</span></div>
+        <p class="tagline" style="margin:0.9rem 0 0;font-size:0.85rem">file d’ordres : <strong id="queue">0</strong></p>
+      </section>
+
+      <section class="panel span-4">
+        <h2>Dernière action carte</h2>
+        <div class="action empty" id="lastAction">en attente d’un tick</div>
+      </section>
+
+      <section class="panel span-6">
+        <h2>Météo / prévision nuit</h2>
+        <div class="action" id="weatherBlock">—</div>
+      </section>
+
+      <section class="panel span-6">
+        <h2>Dernier RPC</h2>
+        <div class="action" id="lastRpc">—</div>
+      </section>
+
+      <section class="panel span-12">
+        <h2>Journal</h2>
+        <div class="log" id="log"></div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      try {
+        return new Date(iso).toLocaleString("fr-FR", { hour12: false });
+      } catch {
+        return iso;
+      }
+    }
+
+    let lastVersion = null;
+
+    function render(state) {
+      if (lastVersion != null && state.version !== lastVersion) {
+        const root = document.querySelector(".grid");
+        root.classList.add("flash");
+        setTimeout(() => root.classList.remove("flash"), 500);
+      }
+      lastVersion = state.version;
+
+      $("versionLabel").textContent = state.version != null ? `· v${state.version}` : "";
+
+      const tick = state.last_tick;
+      if (tick) {
+        $("temp").textContent = tick.temperature_c != null ? Number(tick.temperature_c).toFixed(1) : "—";
+        $("hum").textContent = tick.humidity_pct != null ? Number(tick.humidity_pct).toFixed(0) : "—";
+        $("tickAt").textContent = fmtTime(tick.at);
+      }
+
+      const comps = state.components || {};
+      const names = Object.keys(comps);
+      $("components").innerHTML = names.length
+        ? names.map((n) => `<span class="chip ${comps[n] ? "on" : "off"}">${n}: ${comps[n] ? "on" : "off"}</span>`).join("")
+        : `<span class="chip off">aucun</span>`;
+      $("queue").textContent = state.queue_size ?? 0;
+
+      const action = state.last_action;
+      if (action) {
+        $("lastAction").className = "action";
+        $("lastAction").innerHTML =
+          `<span class="fn">${action.function || "—"}</span><br>` +
+          `<code>${JSON.stringify(action.kwargs || {})}</code><br>` +
+          `<span style="color:var(--muted)">${fmtTime(action.at)}</span>`;
+      }
+
+      const rpc = state.last_rpc;
+      if (rpc) {
+        $("lastRpc").innerHTML =
+          `<span class="fn">${rpc.function}</span> → ${rpc.response_function} (${rpc.status})<br>` +
+          `<span style="color:var(--muted)">${fmtTime(rpc.at)}</span>`;
+      }
+
+      const w = state.weather_status || {};
+      const p = state.prediction || {};
+      let weatherHtml = `cycle ${w.cycle_date || "—"} · prêt=${w.ready ?? "—"} · lectures=${(w.history && w.history.readings) ?? "—"}`;
+      if (p.status === "ok") {
+        weatherHtml += `<br>nuit prévue : T ${p.temperature_night_c} °C · RH ${p.humidity_night_pct} %`;
+      } else if (p.status === "not_ready") {
+        const miss = (p.missing || []).slice(0, 4).join(", ");
+        weatherHtml += `<br>prévision : pas prête${miss ? " (" + miss + "…)" : ""}`;
+      }
+      $("weatherBlock").innerHTML = weatherHtml;
+
+      const log = $("log");
+      log.innerHTML = (state.events || []).slice(0, 40).map((e) => {
+        const resp = e.response || {};
+        return `<div class="log-item"><time>${fmtTime(e.at)}</time><div class="kind">${e.function} → <span class="fn">${resp.function || "?"}</span></div></div>`;
+      }).join("") || `<div class="log-item"><time>—</time><div class="kind">aucun événement</div></div>`;
+    }
+
+    async function loadSnapshot() {
+      const res = await fetch("/dashboard/state");
+      if (!res.ok) throw new Error("state " + res.status);
+      render(await res.json());
+    }
+
+    function connect() {
+      const es = new EventSource("/dashboard/stream");
+      es.onopen = () => {
+        $("liveDot").classList.add("on");
+        $("liveLabel").textContent = "en direct";
+      };
+      es.onerror = () => {
+        $("liveDot").classList.remove("on");
+        $("liveLabel").textContent = "reconnexion…";
+      };
+      es.onmessage = (ev) => {
+        try {
+          render(JSON.parse(ev.data));
+        } catch (err) {
+          console.error(err);
+        }
+      };
+    }
+
+    loadSnapshot().catch(console.error).finally(connect);
+  </script>
+</body>
+</html>
