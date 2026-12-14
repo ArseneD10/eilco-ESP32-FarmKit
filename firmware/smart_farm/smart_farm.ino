@@ -435,7 +435,7 @@ void sendRpcTick(uint32_t now_ms) {
     }
     last_rpc_tick_ms = now_ms;
 
-    char req_json[768];
+    char req_json[1024];
     size_t req_len = buildTickRequestJson(
         controller.sensors(),
         controller.outputs(),
@@ -467,6 +467,10 @@ void sendRpcTick(uint32_t now_ms) {
         RpcResponse resp;
         if (parseRpcResponseJson(payload.c_str(), &resp)) {
             server_online = true;
+            if (resp.type != RPC_NOOP && resp.type != RPC_PONG) {
+                Serial.printf("[RPC] Ordre recu : %s (name=%s, mode=%s, action=%s)\n",
+                              resp.function_name, resp.name, resp.mode, resp.action);
+            }
             controller.applyRpcAction(resp, millis(), currentEpochSeconds());
             controller.step(millis(), currentEpochSeconds(), server_online);
             if (active_test == TEST_NONE) {

@@ -75,8 +75,8 @@ Toutes les entrées analogiques sont câblées sur **ADC1** (`GPIO 32..35`) afin
 - **Connexion Wi-Fi bornée à 10 s** au démarrage : si la box ou le serveur ne répond pas, la ferme bascule immédiatement en **mode autonome local** et retente en arrière-plan toutes les `30 s` sans jamais bloquer.
 - **Contrat `POST /rpc` exact** :
   - Envoi toutes les `3 s` de `{"function":"tick","kwargs":{...,"components":{"alarme":...,"pompe":...,"led":...,"ventilateur":...,"porte":...}}}`.
-  - Traitement des réponses serveur : `alert` (vision caméra `renard`/`passant` ou Telegram), `set_output` (sur les 5 composants), et `noop` (récupère la prévision météo nocturne `temperature_night_c` / `humidity_night_pct` pour l'écran LCD et le rapport).
-- **Journal horodaté (64 événements) & Rapport nocturne** : généré automatiquement au lever du jour (min/max T° et HR, min sol/eau, nombre d'arrosages, intrusions PIR, alertes serveur, coupures 60 s, anomalies thermiques), consultable sur le port série (`report`) et envoyé sur Telegram.
+  - Traitement des réponses serveur : `alert` (vision caméra `renard`/`passant` ou Telegram), `set_output` (forçage manuel des 5 composants), `set_mode` (`auto` individuel ou global `all` rendant la main aux règles A1–A4), `system` (`arm`, `disarm`, `ack`, `pir_night`, `pir_always`, `stop_all`), et `noop` (récupère la prévision météo nocturne `temperature_night_c` / `humidity_night_pct` pour l'écran LCD et le rapport). La télémétrie `tick` remonte également `manual_pompe`, `manual_led`, `manual_ventilateur`, `manual_porte`, `pir_only_at_night`, `pump_cooldown` et `temp_anomaly`.
+- **Journal horodaté (64 événements) & Rapport nocturne** : généré automatiquement au lever du jour (min/max T° et HR, min sol/eau, nombre d'arrosages, intrusions PIR, alertes serveur, coupures 60 s, anomalies thermiques), consultable sur le port série (`report`) et via Telegram (`/report`, `/menu`, alertes push automatiques côté bot Python [`scripts/run_telegram.py`](../scripts/run_telegram.py) adossé aux fichiers CSV sous `data/`).
 
 ---
 
@@ -90,7 +90,7 @@ Toutes les entrées analogiques sont câblées sur **ADC1** (`GPIO 32..35`) afin
 3. Copier `firmware/smart_farm/secrets.h.example` vers `firmware/smart_farm/secrets.h` et renseigner :
    - `WIFI_SSID` / `WIFI_PASSWORD` (réseau **2,4 GHz** obligatoire)
    - `SERVER_HOST` / `SERVER_PORT` (IP du Mac/PC exécutant `uv run python main.py`)
-   - Optionnel : `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` pour les notifications directes ESP32 (laisser vides si vous utilisez uniquement [`scripts/run_telegram.py`](../scripts/run_telegram.py)).
+   - Optionnel : `TELEGRAM_BOT_TOKEN` et `TELEGRAM_CHAT_ID` pour les notifications directes ESP32 (laisser vides pour utiliser uniquement [`scripts/run_telegram.py`](../scripts/run_telegram.py), recommandé pour éviter tout conflit de jeton Telegram).
 4. Ouvrir `firmware/smart_farm/smart_farm.ino`, compiler et téléverser.
 
 ---
@@ -110,7 +110,7 @@ Ouvrir le moniteur série Arduino à **`115200 bauds`** (`NL`/`CR`) :
 
 ## Lancer les tests automatisés
 
-### 1. Tests unitaires C++17 (T01–T12, rollover `millis()`, protocole RPC)
+### 1. Tests unitaires C++17 (T01–T13, rollover `millis()`, protocole RPC & modes manuel/auto)
 ```bash
 g++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/smart_farm \
   firmware/smart_farm/farm_logic.cpp \

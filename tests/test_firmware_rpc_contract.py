@@ -135,10 +135,48 @@ def test_firmware_tick_roundtrip_with_brain_server(firmware_cli: Path, tmp_path:
         end = pd.Timestamp.now(tz=TIMEZONE).floor("h") + pd.Timedelta(hours=14)
         start = end - pd.Timedelta(days=50)
         index = pd.date_range(start, end, freq="h", tz=TIMEZONE)
-        store = WeatherStore(tmp_path / "weather.db")
+        store = WeatherStore(tmp_path / "weather.csv")
         store.insert_openmeteo_batch(pd.DataFrame({TEMP_COL: 11.5, HUM_COL: 72.0}, index=index))
 
         forecast_noop = client.post("/rpc", json=_emit_tick(firmware_cli, "--emit-tick")).json()
         assert forecast_noop["status"] == "ok" and forecast_noop["function"] == "noop"
         assert "temperature_night_c" in forecast_noop["kwargs"]
         assert "has_forecast=1" in _parse_response(firmware_cli, forecast_noop)
+
+
+def test_telegram_manual_auto_system_roundtrip_with_cpp_parser(firmware_cli: Path, tmp_path: Path) -> None:
+    from src.telegram.handlers import rpc_enqueue_manual_set, rpc_enqueue_mode, rpc_enqueue_system
+
+    with _app(tmp_path) as client:
+        # Tick initial (pompe=1)
+        init_resp = client.post("/rpc", json=_emit_tick(firmware_cli, "--emit-tick", "0", "1", "0", "0", "0")).json()
+        assert init_resp["function"] == "noop"
+
+        # 1. Forçage manuel pompe ON même si pompe=1 -> transmis sans 'force' au firmware
+        enq_manual = client.post("/rpc", json=rpc_enqueue_manual_set("pompe", True)).json()
+        assert enq_manual["status"] == "ok"
+        manual_resp = client.post("/rpc", json=_emit_tick(firmware_cli, "--emit-tick", "0", "1", "0", "0", "0")).json()
+        assert manual_resp == {"status": "ok", "function": "set_output", "kwargs": {"name": "pompe", "on": True}}
+        parsed_manual = _parse_response(firmware_cli, manual_resp)
+        assert "status_ok=1 type=1 fn=set_output name=pompe has_on=1 on=1" in parsed_manual
+
+        # 2. Ordre set_mode name=all mode=auto -> parsé par C++
+        enq_mode = client.post("/rpc", json=rpc_enqueue_mode("all", "auto")).json()
+        assert enq_mode["status"] == "ok"
+        mode_resp = client.post("/rpc", json=_emit_tick(firmware_cli, "--emit-tick", "0", "1", "0", "0", "0")).json()
+        assert mode_resp == {"status": "ok", "function": "set_mode", "kwargs": {"name": "all", "mode": "auto"}}
+        parsed_mode = _parse_response(firmware_cli, mode_resp)
+        assert "status_ok=1" in parsed_mode
+        assert "fn=set_mode name=all" in parsed_mode
+        assert "mode=auto" in parsed_mode
+
+        # 3. Ordre system action=stop_all -> parsé par C++
+        enq_sys = client.post("/rpc", json=rpc_enqueue_system("stop_all")).json()
+        assert enq_sys["status"] == "ok"
+        sys_resp = client.post("/rpc", json=_emit_tick(firmware_cli, "--emit-tick", "0", "0", "0", "0", "0")).json()
+        assert sys_resp == {"status": "ok", "function": "system", "kwargs": {"action": "stop_all"}}
+        parsed_sys = _parse_response(firmware_cli, sys_resp)
+        assert "status_ok=1" in parsed_sys
+        assert "fn=system" in parsed_sys
+        assert "action=stop_all" in parsed_sys
+

@@ -85,7 +85,7 @@ La carte parle à `POST /rpc`. Les routes historiques restent disponibles pendan
 | Route | Rôle |
 | --- | --- |
 | `GET /` | Santé |
-| `POST /rpc` | `function` + `kwargs` : `ping`, `tick`, `predict_night`, `status`, `enqueue` |
+| `POST /rpc` | `function` + `kwargs` : `ping`, `tick`, `predict_night`, `status`, `enqueue`, `clear_queue` |
 | `POST /vision` | Image JPEG ou PNG, renvoie label et action |
 | `POST /weather/reading` | Une mesure de température et d’humidité |
 | `GET /weather/predict` | Moyenne de nuit prévue, ou `not_ready` |
@@ -114,9 +114,9 @@ Les coordonnées par défaut sont Lille (`50.6292`, `3.0573`), dans `src/config.
 
 ## Bot Telegram (long polling)
 
-Processus séparé, même cerveau que l’API : il appelle directement [`Brain.handle`](src/brain/service.py) (mêmes fichiers `data/brain.db` et `data/weather.db` que le serveur si tout tourne sur la même machine).
+Processus séparé, même cerveau que l’API : il appelle directement [`Brain.handle`](src/brain/service.py) et partage les mêmes fichiers CSV sous `data/` (`orders.csv`, `components.csv`, `telemetry.csv`, `events.csv`, `weather.csv`) avec synchronisation inter-processus par verrou fichier.
 
-Variables d’environnement :
+Variables d’environnement (chargées automatiquement depuis `.env` si présent) :
 
 - `TELEGRAM_BOT_TOKEN` : jeton depuis [@BotFather](https://t.me/BotFather)
 - `TELEGRAM_ALLOWED_CHAT_IDS` : identifiants autorisés, séparés par des virgules (votre user id ou celui d’un groupe)
@@ -129,7 +129,25 @@ export TELEGRAM_ALLOWED_CHAT_IDS="123456789"
 uv run python scripts/run_telegram.py
 ```
 
-Commandes : `/help`, `/ping`, `/status`, `/predict`, `/set <nom> <on|off>`, `/alert <on|off>`. Seuls `enqueue` et les lectures passent par Telegram ; la carte continue d’envoyer les `tick` avec `components`.
+Commandes manuelles, mode auto et supervision disponibles depuis Telegram :
+
+- `/menu` : tableau de bord interactif avec boutons cliquables (pompe, LED, ventilateur, porte, alarme, retour auto, PIR, arrêt d’urgence)
+- `/pompe <on|off|auto>`, `/led <on|off|auto>`, `/vent <on|off|auto>`, `/porte <open|close|auto>`, `/alarme <on|off|auto>` : forçage manuel ou retour aux règles automatiques ESP32
+- `/auto [composant]` : rend la main aux règles automatiques (un composant ou `all`)
+- `/arm`, `/disarm`, `/ack`, `/pir <night|always>`, `/stop` : armement alarme, acquittement, mode PIR, arrêt d’urgence
+- `/capteurs`, `/status`, `/report`, `/predict`, `/queue [clear]`, `/csv [orders|components|telemetry|events|weather]` : télémétrie, prévision météo, file d’ordres et export CSV
+- Compatibilité conservée : `/help`, `/ping`, `/set <nom> <on|off>`, `/alert <on|off>`
+- **Alertes push automatiques** : notification vers `TELEGRAM_ALLOWED_CHAT_IDS` lors des transitions niveau d’eau bas (`< 20 %`), alarme/intrusion (anti-spam `60 s`) et anomalie thermique
+
+## Persistance 100 % CSV (`data/`)
+
+Aucune base SQLite (`.db`) n’est utilisée : toute la persistance serveur repose sur 5 fichiers CSV :
+
+- `data/orders.csv` : file d’attente des ordres RPC (`set_output`, `alert`, `set_mode`, `system`)
+- `data/components.csv` : dernier état booléen connu des 5 actionneurs ESP32
+- `data/telemetry.csv` : historique des mesures et drapeaux envoyés par `tick` (température, humidité, sol, eau, pluie, lumière, PIR, ultrasons, modes manuels)
+- `data/events.csv` : journal d’audit serveur (`enqueue`, `dispatch`, `ack`, `clear_queue`, transitions)
+- `data/weather.csv` : historique météo horaire utilisé par la prévision de nuit
 
 ## Firmware ESP32 (Keyestudio KS0567)
 
@@ -137,4 +155,4 @@ Le firmware complet pour la carte ESP32 PLUS du kit Keyestudio KS0567 se trouve 
 
 - **Documentation, brochage complet et étalonnage** : [firmware/README.md](firmware/README.md)
 - **Plan de validation T01 à T12** : [firmware/docs/TESTS_T01_T12.md](firmware/docs/TESTS_T01_T12.md)
-- **Composants exposés dans `components`** : `alarme`, `pompe`, `led`, `ventilateur`, `porte` (compatibles `POST /rpc` et commandes Telegram `/set` / `/alert`, avec sécurités locales eau `< 20 %`, temporisation pompe `60 s` et repli autonome hors Wi-Fi après `10 s`).
+- **Composants exposés dans `components`** : `alarme`, `pompe`, `led`, `ventilateur`, `porte` (compatibles `POST /rpc` `set_output`, `alert`, `set_mode`, `system` et commandes Telegram `/menu`, `/pompe`, `/set`, `/alert`, avec sécurités locales eau `< 20 %`, temporisation pompe `60 s` et repli autonome hors Wi-Fi après `10 s`).

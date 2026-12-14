@@ -622,6 +622,160 @@ void test_T12_events_and_night_report() {
     assert(ring.getOldest(0, &oldest) && static_cast<int>(oldest.value) == 16);
 }
 
+// T13 : Forçage manuel set_output, retour auto via set_mode, actions system et sérialisation JSON
+void test_T13_manual_auto_mode_and_system_actions() {
+    FarmController fc;
+    fc.init(makeTestConfig(), 0, 1700000000);
+
+    // Conditions où le mode auto laisserait pompe, led, ventilateur et porte à OFF
+    SensorSnapshot s = makeBaseSensors();
+    s.soil_raw = 3500;     // Sol humide
+    s.water_raw = 2500;    // Réservoir suffisant
+    s.light_raw = 2000;    // Jour
+    s.temperature_c = 20.0f;
+    s.humidity_pct = 55.0f;
+    s.distance_cm = 50.0f;
+    fc.updateSensors(s, 1000, 1700000001);
+    fc.step(1000, 1700000001, true);
+    assert(!fc.outputs().pompe && !fc.outputs().led && !fc.outputs().ventilateur && !fc.outputs().porte);
+
+    // 1. Forçage manuel des 4 actionneurs via set_output
+    const char* comps[] = {"pompe", "led", "ventilateur", "porte"};
+    for (int i = 0; i < 4; ++i) {
+        char payload[160];
+        std::snprintf(
+            payload,
+            sizeof(payload),
+            "{\"status\":\"ok\",\"function\":\"set_output\",\"kwargs\":{\"name\":\"%s\",\"on\":true}}",
+            comps[i]
+        );
+        RpcResponse r;
+        assert(parseRpcResponseJson(payload, &r));
+        assert(r.type == RPC_SET_OUTPUT);
+        fc.applyRpcAction(r, 2000 + static_cast<uint32_t>(i * 100), 1700000002);
+    }
+    fc.step(3000, 1700000003, true);
+    assert(fc.outputs().pompe && fc.outputs().led && fc.outputs().ventilateur && fc.outputs().porte);
+    assert(fc.statusMeta().manual_pompe);
+    assert(fc.statusMeta().manual_led);
+    assert(fc.statusMeta().manual_ventilateur);
+    assert(fc.statusMeta().manual_porte);
+
+    // Le forçage manuel reste maintenu au cycle suivant même si les capteurs demandent OFF
+    fc.updateSensors(s, 5000, 1700000005);
+    fc.step(5000, 1700000005, true);
+    assert(fc.outputs().pompe && fc.outputs().led && fc.outputs().ventilateur && fc.outputs().porte);
+
+    // 2. Retour en mode auto sur la pompe uniquement via set_mode
+    RpcResponse mode_pompe;
+    assert(parseRpcResponseJson(
+        "{\"status\":\"ok\",\"function\":\"set_mode\",\"kwargs\":{\"name\":\"pompe\",\"mode\":\"auto\"}}",
+        &mode_pompe
+    ));
+    assert(mode_pompe.type == RPC_SET_MODE);
+    assert(std::strcmp(mode_pompe.name, "pompe") == 0);
+    assert(std::strcmp(mode_pompe.mode, "auto") == 0);
+    fc.applyRpcAction(mode_pompe, 6000, 1700000006);
+    fc.step(6000, 1700000006, true);
+    assert(!fc.statusMeta().manual_pompe);
+    assert(!fc.outputs().pompe);
+    assert(fc.statusMeta().manual_led && fc.statusMeta().manual_ventilateur && fc.statusMeta().manual_porte);
+
+    // 3. Retour global en mode auto via set_mode name="all"
+    RpcResponse mode_all;
+    assert(parseRpcResponseJson(
+        "{\"status\":\"ok\",\"function\":\"set_mode\",\"kwargs\":{\"name\":\"all\",\"mode\":\"auto\"}}",
+        &mode_all
+    ));
+    fc.applyRpcAction(mode_all, 7000, 1700000007);
+    fc.step(7000, 1700000007, true);
+    assert(!fc.statusMeta().manual_led && !fc.statusMeta().manual_ventilateur && !fc.statusMeta().manual_porte);
+    assert(!fc.outputs().led && !fc.outputs().ventilateur && !fc.outputs().porte);
+
+    // 4. Actions système : pir_always / pir_night / disarm / arm / ack / stop_all
+    RpcResponse sys_pir_always;
+    assert(parseRpcResponseJson(
+        "{\"status\":\"ok\",\"function\":\"system\",\"kwargs\":{\"action\":\"pir_always\"}}",
+        &sys_pir_always
+    ));
+    assert(sys_pir_always.type == RPC_SYSTEM);
+    assert(std::strcmp(sys_pir_always.action, "pir_always") == 0);
+    fc.applyRpcAction(sys_pir_always, 8000, 1700000008);
+    fc.step(8000, 1700000008, true);
+    assert(!fc.statusMeta().pir_only_at_night);
+
+    // PIR en plein jour déclenche l'alarme en mode pir_always
+    s.pir_raw = true;
+    fc.updateSensors(s, 9000, 1700000009);
+    fc.updateSensors(s, 9400, 1700000009);
+    fc.step(9400, 1700000009, true);
+    assert(fc.outputs().alarme);
+
+    // ack acquitte l'alarme
+    RpcResponse sys_ack;
+    assert(parseRpcResponseJson("{\"status\":\"ok\",\"function\":\"system\",\"kwargs\":{\"action\":\"ack\"}}", &sys_ack));
+    fc.applyRpcAction(sys_ack, 9600, 1700000010);
+    s.pir_raw = false;
+    fc.updateSensors(s, 9600, 1700000010);
+    fc.step(9600, 1700000010, true);
+    assert(!fc.outputs().alarme);
+
+    // disarm empêche le déclenchement PIR, arm le réactive, pir_night rétablit la surveillance nocturne
+    RpcResponse sys_disarm;
+    assert(parseRpcResponseJson("{\"status\":\"ok\",\"function\":\"system\",\"kwargs\":{\"action\":\"disarm\"}}", &sys_disarm));
+    fc.applyRpcAction(sys_disarm, 10000, 1700000010);
+    s.pir_raw = true;
+    fc.updateSensors(s, 11000, 1700000011);
+    fc.updateSensors(s, 11400, 1700000011);
+    fc.step(11400, 1700000011, true);
+    assert(!fc.outputs().alarme);
+
+    RpcResponse sys_arm;
+    assert(parseRpcResponseJson("{\"status\":\"ok\",\"function\":\"system\",\"kwargs\":{\"action\":\"arm\"}}", &sys_arm));
+    fc.applyRpcAction(sys_arm, 12000, 1700000012);
+    RpcResponse sys_pir_night;
+    assert(parseRpcResponseJson("{\"status\":\"ok\",\"function\":\"system\",\"kwargs\":{\"action\":\"pir_night\"}}", &sys_pir_night));
+    fc.applyRpcAction(sys_pir_night, 12100, 1700000012);
+    assert(fc.statusMeta().pir_only_at_night);
+    s.pir_raw = false;
+    fc.updateSensors(s, 12200, 1700000012);
+    fc.step(12200, 1700000012, true);
+
+    // stop_all (arrêt d'urgence) force toutes les sorties à OFF (verrou manuel actif) jusqu'au retour auto
+    RpcResponse force_led;
+    assert(parseRpcResponseJson("{\"status\":\"ok\",\"function\":\"set_output\",\"kwargs\":{\"name\":\"led\",\"on\":true}}", &force_led));
+    fc.applyRpcAction(force_led, 13000, 1700000013);
+    fc.step(13000, 1700000013, true);
+    assert(fc.outputs().led && fc.statusMeta().manual_led);
+
+    // Sérialisation JSON complète des nouveaux indicateurs
+    char tick_json[1024];
+    size_t tick_len = buildTickRequestJson(fc.sensors(), fc.outputs(), fc.statusMeta(), tick_json, sizeof(tick_json));
+    assert(tick_len > 0);
+    assert(std::strstr(tick_json, "\"manual_led\":true") != nullptr);
+    assert(std::strstr(tick_json, "\"manual_pompe\":false") != nullptr);
+    assert(std::strstr(tick_json, "\"pir_only_at_night\":true") != nullptr);
+    assert(std::strstr(tick_json, "\"pump_cooldown\":") != nullptr);
+    assert(std::strstr(tick_json, "\"temp_anomaly\":") != nullptr);
+
+    RpcResponse sys_stop;
+    assert(parseRpcResponseJson("{\"status\":\"ok\",\"function\":\"system\",\"kwargs\":{\"action\":\"stop_all\"}}", &sys_stop));
+    fc.applyRpcAction(sys_stop, 14000, 1700000014);
+    s.soil_raw = 400;   // Même avec moyenne glissante de sol très sec, l'arrêt d'urgence maintient la pompe coupée
+    for (int i = 0; i < 12; ++i) {
+        fc.updateSensors(s, 14000 + static_cast<uint32_t>(i * 10), 1700000014);
+    }
+    fc.step(14200, 1700000014, true);
+    assert(!fc.outputs().pompe && !fc.outputs().led && !fc.outputs().ventilateur && !fc.outputs().porte && !fc.outputs().alarme);
+    assert(fc.statusMeta().manual_pompe && fc.statusMeta().manual_led && fc.statusMeta().manual_ventilateur && fc.statusMeta().manual_porte);
+
+    // Retour global auto après arrêt d'urgence -> la pompe reprend sur sol sec
+    fc.applyRpcAction(mode_all, 15000, 1700000015);
+    fc.step(15000, 1700000015, true);
+    assert(!fc.statusMeta().manual_pompe && !fc.statusMeta().manual_led);
+    assert(fc.outputs().pompe);
+}
+
 int runCliMode(int argc, char** argv) {
     if (std::strcmp(argv[1], "--emit-tick") == 0) {
         FarmController fc;
@@ -641,7 +795,7 @@ int runCliMode(int argc, char** argv) {
             out.porte = (std::atoi(argv[6]) != 0);
         }
 
-        char json[768];
+        char json[1024];
         size_t n = buildTickRequestJson(fc.sensors(), out, fc.statusMeta(), json, sizeof(json));
         if (n == 0) {
             return 2;
@@ -659,7 +813,7 @@ int runCliMode(int argc, char** argv) {
         fc.updateSensors(s, 1000, 1700000001);
         fc.step(1000, 1700000001, true);
 
-        char json[768];
+        char json[1024];
         size_t n = buildTickRequestJson(fc.sensors(), fc.outputs(), fc.statusMeta(), json, sizeof(json));
         if (n == 0) {
             return 2;
@@ -674,7 +828,7 @@ int runCliMode(int argc, char** argv) {
             return 1;
         }
         std::printf(
-            "status_ok=%d type=%d fn=%s name=%s has_on=%d on=%d reason=%s detail=%s has_forecast=%d t=%.2f h=%.1f date=%s\n",
+            "status_ok=%d type=%d fn=%s name=%s has_on=%d on=%d reason=%s detail=%s has_forecast=%d t=%.2f h=%.1f date=%s mode=%s action=%s\n",
             resp.status_ok ? 1 : 0,
             static_cast<int>(resp.type),
             resp.function_name,
@@ -686,7 +840,9 @@ int runCliMode(int argc, char** argv) {
             resp.has_forecast ? 1 : 0,
             resp.temperature_night_c,
             resp.humidity_night_pct,
-            resp.cycle_date
+            resp.cycle_date,
+            resp.mode,
+            resp.action
         );
         return 0;
     }
@@ -713,7 +869,8 @@ int main(int argc, char** argv) {
     test_T10_rpc_serialization_and_response_parsing();
     test_T11_offline_fallback_and_server_alarm_timeout();
     test_T12_events_and_night_report();
+    test_T13_manual_auto_mode_and_system_actions();
 
-    std::printf("Tous les tests T01..T12 du firmware Smart Farm ont reussi !\n");
+    std::printf("Tous les tests T01..T13 du firmware Smart Farm ont reussi !\n");
     return 0;
 }

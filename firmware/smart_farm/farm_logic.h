@@ -104,6 +104,13 @@ struct FarmStatusMeta {
     bool water_low = false;
     bool alarm_armed = true;
     uint32_t irrigation_count = 0;
+    bool manual_pompe = false;
+    bool manual_led = false;
+    bool manual_ventilateur = false;
+    bool manual_porte = false;
+    bool pir_only_at_night = true;
+    bool pump_cooldown = false;
+    bool temp_anomaly = false;
 };
 
 enum AlarmSoundMode : uint8_t {
@@ -146,7 +153,9 @@ enum EventType : uint8_t {
     EVT_DOOR_OPEN,
     EVT_DOOR_CLOSE,
     EVT_RPC_SET_OUTPUT,
-    EVT_RPC_ERROR
+    EVT_RPC_ERROR,
+    EVT_MODE_AUTO,
+    EVT_SYSTEM_ACTION
 };
 
 const char* eventTypeName(EventType type);
@@ -216,6 +225,8 @@ public:
     ButtonPressOutcome onButtonShortPress(uint32_t now_ms, int64_t epoch_s = 0);
     ButtonPressOutcome onButtonLongPress(uint32_t now_ms, int64_t epoch_s = 0);
     void setAlarmArmed(bool armed, uint32_t now_ms, int64_t epoch_s = 0);
+    void clearManualOverride(const char* name, uint32_t now_ms, int64_t epoch_s = 0);
+    void executeSystemAction(const char* action, uint32_t now_ms, int64_t epoch_s = 0);
     void applyRpcAction(const RpcResponse& resp, uint32_t now_ms, int64_t epoch_s = 0);
 
     bool consumePendingPirAlert(uint32_t now_ms);
