@@ -96,7 +96,7 @@ struct ActuatorOutputs {
     bool pompe = false;
     bool led = false;
     bool ventilateur = false;
-    bool porte = false;  // true = ouverte (80 deg), false = fermee (180 deg)
+    bool porte = false;  // true = ouverte, false = fermée
 };
 
 struct FarmStatusMeta {
@@ -310,7 +310,7 @@ private:
     bool feeder_hold_active_ = false;
     uint32_t feeder_last_trigger_ms_ = 0;
 
-    // Overrides commandes distantes (/set via RPC / Telegram)
+    // Overrides commandes distantes
     bool pump_override_active_ = false;
     bool pump_override_target_ = false;
     bool led_override_active_ = false;

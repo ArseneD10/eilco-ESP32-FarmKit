@@ -213,7 +213,6 @@ def test_persistence_uses_csv_files_only_and_syncs_across_brains(tmp_path: Path)
     weather1 = WeatherService(store=WeatherStore(tmp_path / "weather.csv"))
     brain_api = Brain(weather=weather1, db_path=tmp_path / "brain.csv")
 
-    # 1. Tick reçu par le serveur HTTP (brain_api)
     tick_resp = brain_api.handle(
         "tick",
         {
@@ -228,7 +227,6 @@ def test_persistence_uses_csv_files_only_and_syncs_across_brains(tmp_path: Path)
     )
     assert tick_resp["status"] == "ok" and tick_resp["function"] == "noop"
 
-    # Aucun fichier .db ne doit exister ; tous les CSV doivent être présents
     assert list(tmp_path.rglob("*.db")) == []
     csv_names = {p.name for p in tmp_path.glob("*.csv")}
     assert "weather.csv" in csv_names
@@ -237,21 +235,18 @@ def test_persistence_uses_csv_files_only_and_syncs_across_brains(tmp_path: Path)
     assert "brain_telemetry.csv" in csv_names
     assert "brain_events.csv" in csv_names
 
-    # 2. Un second processus (ex: run_telegram.py) instancie son propre Brain sur les mêmes CSV
     weather2 = WeatherService(store=WeatherStore(tmp_path / "weather.csv"))
     brain_bot = Brain(weather=weather2, db_path=tmp_path / "brain.csv")
     status = brain_bot.handle("status", {})
     assert status["kwargs"]["components"]["pompe"] is False
     assert status["kwargs"]["telemetry"]["temperature_c"] == 23.4
 
-    # 3. Enqueue depuis brain_bot (forçage manuel force=True même si pompe déjà False -> off forcé)
     enq_force = brain_bot.handle(
         "enqueue",
         {"function": "set_output", "kwargs": {"name": "pompe", "on": False, "force": True}},
     )
     assert enq_force["status"] == "ok"
 
-    # Le Brain API récupère l'ordre, supprime le drapeau interne 'force' et l'envoie à la carte
     dispatched = brain_api.handle(
         "tick",
         {"components": {"alarme": False, "pompe": False, "led": False, "ventilateur": False, "porte": False}},
@@ -281,12 +276,10 @@ def test_set_mode_system_and_clear_queue_rpc(tmp_path: Path):
         assert cleared["kwargs"]["cleared"] == 2
         assert board.rpc("status")["kwargs"]["queue_size"] == 0
 
-        # Enqueue réel set_mode -> consommé au tick suivant (sans altérer BoardMock)
         board.rpc("enqueue", {"function": "set_mode", "kwargs": {"name": "all", "mode": "auto"}})
         res = board.rpc("tick", {"components": board.components})
         assert res == {"status": "ok", "function": "set_mode", "kwargs": {"name": "all", "mode": "auto"}}
 
-        # Validation des refus
         bad_mode = board.rpc("enqueue", {"function": "set_mode", "kwargs": {"name": "pompe", "mode": "invalid"}})
         assert bad_mode["status"] == "error"
         bad_sys = board.rpc("enqueue", {"function": "system", "kwargs": {"action": "unknown"}})

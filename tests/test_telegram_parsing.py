@@ -205,10 +205,8 @@ def test_menu_keyboard_and_status_formatters():
 def test_alert_monitor_transitions_and_cooldown():
     mon = AlertMonitor(pir_cooldown_s=60.0)
 
-    # État nominal initial -> aucune alerte
     assert mon.check({"alarme": False}, {"water_low": False, "temp_anomaly": False}, now_s=0.0) == []
 
-    # Transition eau basse + alarme + anomalie T°
     msgs1 = mon.check(
         {"alarme": True},
         {"water_low": True, "water_level_pct": 12.0, "temp_anomaly": True, "temperature_c": 36.5, "night_mode": True},
@@ -219,17 +217,13 @@ def test_alert_monitor_transitions_and_cooldown():
     assert "INTRUSION / ALARME" in msgs1[1]
     assert "TEMPÉRATURE ANORMALE" in msgs1[2]
 
-    # Sans changement -> silence
     assert mon.check({"alarme": True}, {"water_low": True, "temp_anomaly": True}, now_s=12.0) == []
 
-    # Retour à la normale -> notifications de rétablissement (eau + alarme)
     msgs2 = mon.check({"alarme": False}, {"water_low": False, "temp_anomaly": False}, now_s=15.0)
     assert len(msgs2) == 2
 
-    # Ré-alarme dans la fenêtre cooldown 60 s -> notification alarme supprimée (anti-spam)
     assert mon.check({"alarme": True}, {"water_low": False, "temp_anomaly": False}, now_s=30.0) == []
 
-    # Extinction à 35 s puis nouvelle intrusion à 75 s (>= 60 s depuis t=10 s) -> ré-alerte
     mon.check({"alarme": False}, {"water_low": False, "temp_anomaly": False}, now_s=35.0)
     msgs3 = mon.check({"alarme": True}, {"water_low": False, "temp_anomaly": False}, now_s=75.0)
     assert len(msgs3) == 1

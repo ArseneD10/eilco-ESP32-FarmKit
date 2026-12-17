@@ -46,7 +46,9 @@ bool appendFmt(char* buf, size_t buf_len, size_t* pos, const char* fmt, ...) {
     return true;
 }
 
-}  // namespace
+}
+
+// --- Filtre moyenne glissante humidité du sol ---
 
 void SoilRollingFilter::reset() {
     std::memset(samples_, 0, sizeof(samples_));
@@ -93,6 +95,8 @@ float SoilRollingFilter::percent(int raw_dry, int raw_wet) const {
                 static_cast<float>(raw_wet - raw_dry);
     return std::max(0.0f, std::min(100.0f, pct));
 }
+
+// --- Journal circulaire d'événements ---
 
 const char* eventTypeName(EventType type) {
     switch (type) {
@@ -171,6 +175,8 @@ bool EventRingBuffer::getOldest(size_t index, FarmEvent* out) const {
     *out = items_[pos];
     return true;
 }
+
+// --- Statistiques et rapport nocturne ---
 
 void NightReportStats::reset(int64_t epoch_s) {
     active = true;
@@ -288,6 +294,8 @@ size_t NightReportStats::formatNightReport(
     return pos;
 }
 
+// --- Contrôleur principal (FarmController) ---
+
 float FarmController::mapPercentClamped(int raw, int raw_min, int raw_max) {
     if (raw_min == raw_max) {
         return 0.0f;
@@ -399,7 +407,7 @@ void FarmController::updateSensors(const SensorSnapshot& raw, uint32_t now_ms, i
     sensors_.distance_cm = raw.distance_cm;
     sensors_.pir_raw = raw.pir_raw;
 
-    // Hystérésis niveau d'eau (SEUIL_BAS < 20 % / SEUIL_HAUT >= 35 %)
+    // Hystérésis niveau d'eau
     if (!water_low_ && sensors_.water_pct < cfg_.water_level_low_pct) {
         water_low_ = true;
         water_low_muted_ = false;
@@ -447,7 +455,7 @@ void FarmController::updateSensors(const SensorSnapshot& raw, uint32_t now_ms, i
         }
     }
 
-    // Surveillance températures anormales (FC2) et statistiques nocturnes
+    // Températures anormales et statistiques nocturnes
     if (valid_dht) {
         if (night_mode_) {
             night_report_.recordClimate(raw.temperature_c, raw.humidity_pct);
@@ -502,7 +510,7 @@ void FarmController::step(uint32_t now_ms, int64_t epoch_s, bool server_online) 
         !server_online &&
         (static_cast<uint32_t>(now_ms - last_server_online_ms_) >= cfg_.server_offline_threshold_ms);
 
-    // Expiration des cooldowns (arithmétique non signée anti-débordement millis())
+    // Expiration des cooldowns
     if (pump_cooldown_active_ &&
         static_cast<uint32_t>(now_ms - pump_cooldown_start_ms_) >= cfg_.pump_cooldown_ms) {
         pump_cooldown_active_ = false;

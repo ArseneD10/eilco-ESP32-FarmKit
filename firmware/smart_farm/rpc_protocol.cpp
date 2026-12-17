@@ -9,6 +9,8 @@
 
 namespace {
 
+// --- Utilitaires de parsing JSON ---
+
 void copyTruncated(char* dst, size_t dst_cap, const char* src) {
     if (!dst || dst_cap == 0) {
         return;
@@ -219,7 +221,9 @@ RpcActionType mapFunctionType(const char* fn) {
     return RPC_UNKNOWN;
 }
 
-}  // namespace
+}
+
+// --- Sérialisation requête tick ---
 
 size_t buildTickRequestJson(
     const SensorSnapshot& sensors,
@@ -321,6 +325,8 @@ size_t buildTickRequestJson(
 
     return pos;
 }
+
+// --- Désérialisation réponse RPC ---
 
 bool parseRpcResponseJson(const char* json, RpcResponse* out) {
     if (!json || !out) {
@@ -440,7 +446,7 @@ bool parseRpcResponseJson(const char* json, RpcResponse* out) {
                         return false;
                     }
                 }
-                ++p;  // passe '}' de kwargs
+                ++p;
             } else if (std::strncmp(p, "null", 4) == 0) {
                 p += 4;
             } else {

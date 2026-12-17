@@ -4,22 +4,20 @@
 
 namespace {
 
-// Mélodie d'alarme PIR inspirée du module 2 (rapport section 7.2)
+// Séquences sonores (fréquences en Hz et durées en ms)
 constexpr uint16_t kPirMelody[] = {659, 523, 659, 523, 784, 659, 880, 0};
 constexpr uint16_t kPirDurationsMs[] = {160, 160, 160, 160, 200, 160, 260, 300};
 constexpr uint32_t kPirLen = sizeof(kPirMelody) / sizeof(kPirMelody[0]);
 
-// Sirène serveur urgente (alerte vision/Telegram)
 constexpr uint16_t kServerSirenFreqs[] = {880, 1320, 880, 1320, 0};
 constexpr uint16_t kServerSirenDurationsMs[] = {150, 150, 150, 150, 200};
 constexpr uint32_t kServerSirenLen = sizeof(kServerSirenFreqs) / sizeof(kServerSirenFreqs[0]);
 
-// Avertissement discret niveau d'eau < 20 % (2 bips puis silence 9,5 s)
 constexpr uint16_t kWaterFreqs[] = {523, 0, 659, 0};
 constexpr uint16_t kWaterDurationsMs[] = {90, 70, 110, 9500};
 constexpr uint32_t kWaterLen = sizeof(kWaterFreqs) / sizeof(kWaterFreqs[0]);
 
-}  // namespace
+}
 
 void BuzzerPlayer::begin(uint8_t pin, uint8_t ledc_channel) {
     pin_ = pin;

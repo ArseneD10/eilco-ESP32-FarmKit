@@ -88,6 +88,8 @@ BenchTestTarget active_test = TEST_NONE;
 uint32_t active_test_start_ms = 0;
 constexpr uint32_t kBenchTestDurationMs = 3000UL;
 
+// --- Configuration & affichage LCD ---
+
 FarmConfig buildFarmConfig() {
     FarmConfig cfg;
     cfg.soil_avg_samples = SOIL_AVG_SAMPLES;
@@ -158,6 +160,8 @@ void writeLcdLines(const char* line0, const char* line1) {
     writeLcdLineIfChanged(0, line0, prev_lcd_line0);
     writeLcdLineIfChanged(1, line1, prev_lcd_line1);
 }
+
+// --- Acquisition capteurs ---
 
 int readAnalogOversampled(uint8_t pin, int samples) {
     long acc = 0;
@@ -263,6 +267,8 @@ void readAllSensors(uint32_t now_ms) {
     }
 }
 
+// --- Pilotage actionneurs & bouton ---
+
 void applyHardwareOutputs(const ActuatorOutputs& out, uint32_t now_ms) {
     bool target_pump = out.pompe;
     bool target_fan = out.ventilateur;
@@ -364,6 +370,8 @@ void updateButton(uint32_t now_ms) {
         }
     }
 }
+
+// --- Wi-Fi, RPC serveur & notifications Telegram ---
 
 void connectWiFiInitial() {
     wifi_configured = (std::strlen(WIFI_SSID) > 0 && std::strcmp(WIFI_SSID, "VOTRE_SSID") != 0);
@@ -599,6 +607,8 @@ void processTelegramNotifications(uint32_t now_ms) {
     }
 }
 
+// --- Écran LCD & CLI série ---
+
 void updateLcd(uint32_t now_ms) {
     if (static_cast<uint32_t>(now_ms - last_lcd_page_ms) >= LCD_ROTATE_INTERVAL_MS) {
         last_lcd_page_ms = now_ms;
@@ -801,7 +811,9 @@ void handleSerialCli(uint32_t now_ms) {
     }
 }
 
-}  // namespace
+}
+
+// --- Cycle principal Arduino ---
 
 void setup() {
     Serial.begin(115200);
@@ -853,7 +865,6 @@ void setup() {
 
     connectWiFiInitial();
 
-    // Première lecture immédiate pour initialiser les états avant la boucle
     readAllSensors(millis());
     controller.step(millis(), currentEpochSeconds(), server_online);
     applyHardwareOutputs(controller.outputs(), millis());

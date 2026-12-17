@@ -11,7 +11,7 @@ import pandas as pd
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover — Windows fallback
+except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 
 from src.config import TIMEZONE, WEATHER_CSV_PATH

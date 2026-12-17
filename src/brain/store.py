@@ -12,7 +12,7 @@ from pathlib import Path
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover — Windows fallback
+except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 
 from src.config import (
