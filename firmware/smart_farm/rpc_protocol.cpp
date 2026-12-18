@@ -9,6 +9,8 @@
 
 namespace {
 
+// --- Utilitaires de parsing JSON ---
+
 void copyTruncated(char* dst, size_t dst_cap, const char* src) {
     if (!dst || dst_cap == 0) {
         return;
@@ -214,10 +216,14 @@ RpcActionType mapFunctionType(const char* fn) {
     if (std::strcmp(fn, "set_output") == 0) return RPC_SET_OUTPUT;
     if (std::strcmp(fn, "alert") == 0) return RPC_ALERT;
     if (std::strcmp(fn, "pong") == 0) return RPC_PONG;
+    if (std::strcmp(fn, "set_mode") == 0) return RPC_SET_MODE;
+    if (std::strcmp(fn, "system") == 0) return RPC_SYSTEM;
     return RPC_UNKNOWN;
 }
 
-}  // namespace
+}
+
+// --- Sérialisation requête tick ---
 
 size_t buildTickRequestJson(
     const SensorSnapshot& sensors,
@@ -274,6 +280,13 @@ size_t buildTickRequestJson(
             "\"water_low\":%s,"
             "\"alarm_armed\":%s,"
             "\"irrigation_count\":%lu,"
+            "\"manual_pompe\":%s,"
+            "\"manual_led\":%s,"
+            "\"manual_ventilateur\":%s,"
+            "\"manual_porte\":%s,"
+            "\"pir_only_at_night\":%s,"
+            "\"pump_cooldown\":%s,"
+            "\"temp_anomaly\":%s,"
             "\"components\":{"
             "\"alarme\":%s,"
             "\"pompe\":%s,"
@@ -293,6 +306,13 @@ size_t buildTickRequestJson(
             boolStr(meta.water_low),
             boolStr(meta.alarm_armed),
             static_cast<unsigned long>(meta.irrigation_count),
+            boolStr(meta.manual_pompe),
+            boolStr(meta.manual_led),
+            boolStr(meta.manual_ventilateur),
+            boolStr(meta.manual_porte),
+            boolStr(meta.pir_only_at_night),
+            boolStr(meta.pump_cooldown),
+            boolStr(meta.temp_anomaly),
             boolStr(outputs.alarme),
             boolStr(outputs.pompe),
             boolStr(outputs.led),
@@ -305,6 +325,8 @@ size_t buildTickRequestJson(
 
     return pos;
 }
+
+// --- Désérialisation réponse RPC ---
 
 bool parseRpcResponseJson(const char* json, RpcResponse* out) {
     if (!json || !out) {
@@ -370,6 +392,14 @@ bool parseRpcResponseJson(const char* json, RpcResponse* out) {
                             if (!parseJsonString(p, out->name, sizeof(out->name), &p)) {
                                 return false;
                             }
+                        } else if (std::strcmp(kkey, "mode") == 0) {
+                            if (!parseJsonString(p, out->mode, sizeof(out->mode), &p)) {
+                                return false;
+                            }
+                        } else if (std::strcmp(kkey, "action") == 0) {
+                            if (!parseJsonString(p, out->action, sizeof(out->action), &p)) {
+                                return false;
+                            }
                         } else if (std::strcmp(kkey, "on") == 0) {
                             bool on_val = false;
                             if (!parseJsonBool(p, &on_val, &p)) {
@@ -416,7 +446,7 @@ bool parseRpcResponseJson(const char* json, RpcResponse* out) {
                         return false;
                     }
                 }
-                ++p;  // passe '}' de kwargs
+                ++p;
             } else if (std::strncmp(p, "null", 4) == 0) {
                 p += 4;
             } else {

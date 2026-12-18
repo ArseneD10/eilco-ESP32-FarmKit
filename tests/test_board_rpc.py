@@ -207,3 +207,81 @@ def test_camera_clear_turns_alarm_off_when_no_longer_danger(tmp_path: Path):
         quiet = board.tick()
         assert quiet["function"] == "noop"
         assert board.components["alarme"] is False
+
+
+def test_persistence_uses_csv_files_only_and_syncs_across_brains(tmp_path: Path):
+    weather1 = WeatherService(store=WeatherStore(tmp_path / "weather.csv"))
+    brain_api = Brain(weather=weather1, db_path=tmp_path / "brain.csv")
+
+    tick_resp = brain_api.handle(
+        "tick",
+        {
+            "temperature_c": 23.4,
+            "humidity_pct": 58.0,
+            "soil_humidity_pct": 25.0,
+            "water_level_pct": 80.0,
+            "water_low": False,
+            "manual_pompe": False,
+            "components": {"alarme": False, "pompe": False, "led": False, "ventilateur": False, "porte": False},
+        },
+    )
+    assert tick_resp["status"] == "ok" and tick_resp["function"] == "noop"
+
+    assert list(tmp_path.rglob("*.db")) == []
+    csv_names = {p.name for p in tmp_path.glob("*.csv")}
+    assert "weather.csv" in csv_names
+    assert "brain_orders.csv" in csv_names
+    assert "brain_components.csv" in csv_names
+    assert "brain_telemetry.csv" in csv_names
+    assert "brain_events.csv" in csv_names
+
+    weather2 = WeatherService(store=WeatherStore(tmp_path / "weather.csv"))
+    brain_bot = Brain(weather=weather2, db_path=tmp_path / "brain.csv")
+    status = brain_bot.handle("status", {})
+    assert status["kwargs"]["components"]["pompe"] is False
+    assert status["kwargs"]["telemetry"]["temperature_c"] == 23.4
+
+    enq_force = brain_bot.handle(
+        "enqueue",
+        {"function": "set_output", "kwargs": {"name": "pompe", "on": False, "force": True}},
+    )
+    assert enq_force["status"] == "ok"
+
+    dispatched = brain_api.handle(
+        "tick",
+        {"components": {"alarme": False, "pompe": False, "led": False, "ventilateur": False, "porte": False}},
+    )
+    assert dispatched == {"status": "ok", "function": "set_output", "kwargs": {"name": "pompe", "on": False}}
+
+
+def test_set_mode_system_and_clear_queue_rpc(tmp_path: Path):
+    with _app(tmp_path) as client:
+        board = BoardMock(
+            client,
+            {"alarme": False, "pompe": True, "led": False, "ventilateur": False, "porte": False},
+        )
+        board.tick()
+
+        r_mode = board.rpc("enqueue", {"function": "set_mode", "kwargs": {"name": "pompe", "mode": "auto"}})
+        assert r_mode["status"] == "ok"
+        r_sys = board.rpc("enqueue", {"function": "system", "kwargs": {"action": "stop_all"}})
+        assert r_sys["status"] == "ok"
+
+        st = board.rpc("status")
+        assert st["kwargs"]["queue_size"] == 2
+        assert len(st["kwargs"]["pending_orders"]) == 2
+
+        cleared = board.rpc("clear_queue")
+        assert cleared["status"] == "ok"
+        assert cleared["kwargs"]["cleared"] == 2
+        assert board.rpc("status")["kwargs"]["queue_size"] == 0
+
+        board.rpc("enqueue", {"function": "set_mode", "kwargs": {"name": "all", "mode": "auto"}})
+        res = board.rpc("tick", {"components": board.components})
+        assert res == {"status": "ok", "function": "set_mode", "kwargs": {"name": "all", "mode": "auto"}}
+
+        bad_mode = board.rpc("enqueue", {"function": "set_mode", "kwargs": {"name": "pompe", "mode": "invalid"}})
+        assert bad_mode["status"] == "error"
+        bad_sys = board.rpc("enqueue", {"function": "system", "kwargs": {"action": "unknown"}})
+        assert bad_sys["status"] == "error"
+
