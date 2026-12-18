@@ -91,7 +91,7 @@ La carte parle à `POST /rpc`. Les routes historiques restent disponibles pendan
 | `GET /weather/predict` | Moyenne de nuit prévue, ou `not_ready` |
 | `GET /weather/status` | Heures reçues et profondeur de l’historique |
 
-Une image déposée dans `data/camera/` est classée sur le Mac. Label dangereux → `alert` on ; sinon → `alert` off sur le relais `alarme` (si l’état carte doit encore changer). Sans image ni modèle, aucune décision vision.
+Une image déposée dans `data/camera/` est classée sur le Mac. Labels `renard` et `voleur` → `danger` (`alert` on) ; `passant` et `autres` → `ok` (`alert` off) sur le relais `alarme` (si l’état carte doit encore changer). Sans image ni modèle, aucune décision vision.
 
 Au démarrage, l’API charge les modèles et amorce l’historique Open-Meteo (archive plus les derniers jours). Les mesures envoyées par la carte ne sont pas écrasées par Open-Meteo.
 

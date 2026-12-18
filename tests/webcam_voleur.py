@@ -22,6 +22,7 @@ BATCH_SIZE = 4
 THRESHOLD = 0.5
 CAMERA_INDEX = 0
 SOUND_PATH = "/System/Library/Sounds/Sosumi.aiff"
+WINDOW_NAME = "Debug voleur"
 
 
 def pick_device() -> torch.device:
@@ -76,6 +77,55 @@ def predict_batch(model: CNN, tensors: list[torch.Tensor], device: torch.device)
     return float(probs.mean().item())
 
 
+def draw_overlay(frame_bgr, mean_prob: float | None, voleur: bool) -> None:
+    """Annotate the frame in-place for on-screen debug."""
+    h, w = frame_bgr.shape[:2]
+    if mean_prob is None:
+        status = "En attente du 1er batch…"
+        color = (200, 200, 200)
+    elif voleur:
+        status = f"ALERTE VOLEUR  p={mean_prob:.3f}"
+        color = (0, 0, 255)
+        cv2.rectangle(frame_bgr, (0, 0), (w - 1, h - 1), color, 8)
+        banner_h = 56
+        cv2.rectangle(frame_bgr, (0, 0), (w, banner_h), (0, 0, 180), -1)
+        cv2.putText(
+            frame_bgr,
+            status,
+            (16, 38),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1.0,
+            (255, 255, 255),
+            2,
+            cv2.LINE_AA,
+        )
+        return
+    else:
+        status = f"OK  p(voleur)={mean_prob:.3f}"
+        color = (0, 200, 0)
+
+    cv2.putText(
+        frame_bgr,
+        status,
+        (16, 36),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.9,
+        color,
+        2,
+        cv2.LINE_AA,
+    )
+    cv2.putText(
+        frame_bgr,
+        "q = quitter",
+        (16, h - 16),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        (220, 220, 220),
+        1,
+        cv2.LINE_AA,
+    )
+
+
 def main() -> None:
     device = pick_device()
     print(f"device={device} | weights={WEIGHTS_PATH}")
@@ -85,25 +135,39 @@ def main() -> None:
     if not cap.isOpened():
         raise RuntimeError(f"Impossible d'ouvrir la webcam (index={CAMERA_INDEX})")
 
-    print(f"Webcam OK — batch={BATCH_SIZE}, seuil={THRESHOLD}. Ctrl+C pour quitter.")
+    print(f"Webcam OK — batch={BATCH_SIZE}, seuil={THRESHOLD}. Touche q pour quitter.")
+    cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
+
+    batch_tensors: list[torch.Tensor] = []
+    mean_prob: float | None = None
+    voleur = False
+
     try:
         while True:
-            frames: list[torch.Tensor] = []
-            while len(frames) < BATCH_SIZE:
-                ok, frame = cap.read()
-                if not ok:
-                    print("Frame webcam invalide, nouvel essai…")
-                    continue
-                frames.append(frame_to_tensor(frame))
+            ok, frame = cap.read()
+            if not ok:
+                print("Frame webcam invalide, nouvel essai…")
+                continue
 
-            mean_prob = predict_batch(model, frames, device)
-            print(f"batch mean p(voleur)={mean_prob:.3f}")
-            if mean_prob > THRESHOLD:
-                alert_voleur(mean_prob)
+            batch_tensors.append(frame_to_tensor(frame))
+            if len(batch_tensors) >= BATCH_SIZE:
+                mean_prob = predict_batch(model, batch_tensors, device)
+                batch_tensors.clear()
+                voleur = mean_prob > THRESHOLD
+                print(f"batch mean p(voleur)={mean_prob:.3f}")
+                if voleur:
+                    alert_voleur(mean_prob)
+
+            draw_overlay(frame, mean_prob, voleur)
+            cv2.imshow(WINDOW_NAME, frame)
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                print("Arrêt (q).")
+                break
     except KeyboardInterrupt:
         print("\nArrêt.")
     finally:
         cap.release()
+        cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":

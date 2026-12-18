@@ -19,16 +19,24 @@ from src.config import MODELS_DIR, VISION_LABELS_PATH, VISION_WEIGHTS_PATH
 from src.vision.model import CNN, transform
 
 
+LABEL_MERGE = {"chat": "autres"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+
+
 class ImagesFolder(Dataset):
-    def __init__(self, root: Path):
-        self.labels = sorted(p.name for p in root.iterdir() if p.is_dir())
+    def __init__(self, root: Path, label_merge: dict[str, str] | None = None):
+        merge = label_merge or LABEL_MERGE
+        names: list[str] = []
+        raw_samples: list[tuple[Path, str]] = []
+        for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+            label_name = merge.get(folder.name, folder.name)
+            for path in sorted(folder.iterdir()):
+                if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES:
+                    raw_samples.append((path, label_name))
+                    names.append(label_name)
+        self.labels = sorted(set(names))
         self.label_to_idx = {label: idx for idx, label in enumerate(self.labels)}
-        self.samples: list[tuple[Path, int]] = []
-        for label in self.labels:
-            label_dir = root / label
-            for path in sorted(label_dir.iterdir()):
-                if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
-                    self.samples.append((path, self.label_to_idx[label]))
+        self.samples = [(path, self.label_to_idx[name]) for path, name in raw_samples]
 
     def __len__(self) -> int:
         return len(self.samples)

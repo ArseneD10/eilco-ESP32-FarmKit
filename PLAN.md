@@ -119,7 +119,7 @@ Ordres renvoyés à la carte :
 | `set_output` | `name`, `on` | Basculer un relais, une LED ou l’alarme |
 | `alert` | `on`, `reason` | Même famille de sorties : le firmware mappe l’alerte sur un relais |
 
-La caméra est branchée au Mac. `classify_image` lit une image locale, ne reçoit rien de la carte, et dépose une `alert` si le label est dangereux. Aujourd’hui l’inférence existe encore comme `POST /vision` (JPEG ou PNG). La correspondance label → action est dans `src/config.py` : `renard` → `danger`, `chat` et `autres` → `ok`.
+La caméra est branchée au Mac. `classify_image` lit une image locale, ne reçoit rien de la carte, et dépose une `alert` si le label est dangereux. Aujourd’hui l’inférence existe encore comme `POST /vision` (JPEG ou PNG). La correspondance label → action est dans `src/config.py` : `renard` et `voleur` → `danger`, `passant` et `autres` → `ok`.
 
 ## Ce qui existe déjà
 

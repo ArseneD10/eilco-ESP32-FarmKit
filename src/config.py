@@ -18,9 +18,10 @@ WEATHER_TEMP_MODEL_PATH = MODELS_DIR / "weather_temp.joblib"
 WEATHER_HUMIDITY_MODEL_PATH = MODELS_DIR / "weather_humidity.joblib"
 
 VISION_ACTIONS: dict[str, str] = {
-    "chat": "ok",
-    "renard": "danger",
     "autres": "ok",
+    "passant": "ok",
+    "renard": "danger",
+    "voleur": "danger",
 }
 
 OPENMETEO_ARCHIVE_MONTHS = 4
