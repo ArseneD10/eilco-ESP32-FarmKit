@@ -1,23 +1,36 @@
 from __future__ import annotations
 
-import sqlite3
+import csv
+import os
+import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
 
-from src.config import TIMEZONE, WEATHER_DB_PATH
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
+
+from src.config import TIMEZONE, WEATHER_CSV_PATH
 from src.weather.features import HUM_COL, TEMP_COL
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS readings (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    observed_at TEXT NOT NULL,
-    temperature_c REAL NOT NULL,
-    humidity_pct REAL NOT NULL,
-    source TEXT NOT NULL CHECK (source IN ('openmeteo', 'board'))
-);
-CREATE INDEX IF NOT EXISTS idx_readings_observed_at ON readings(observed_at);
-"""
+WEATHER_COLUMNS = ["observed_at", "temperature_c", "humidity_pct", "source"]
+
+_LOCKS_GUARD = threading.Lock()
+_THREAD_LOCKS: dict[Path, threading.RLock] = {}
+
+
+def _get_thread_lock(path: Path) -> threading.RLock:
+    resolved = path.resolve()
+    with _LOCKS_GUARD:
+        lock = _THREAD_LOCKS.get(resolved)
+        if lock is None:
+            lock = threading.RLock()
+            _THREAD_LOCKS[resolved] = lock
+        return lock
 
 
 def floor_hour(ts: pd.Timestamp) -> pd.Timestamp:
@@ -29,18 +42,59 @@ def floor_hour(ts: pd.Timestamp) -> pd.Timestamp:
 
 class WeatherStore:
     def __init__(self, db_path: Path | None = None) -> None:
-        self.db_path = db_path or WEATHER_DB_PATH
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._init_db()
+        if db_path is None:
+            self.csv_path = WEATHER_CSV_PATH
+        else:
+            p = Path(db_path)
+            self.csv_path = p.with_suffix(".csv") if p.suffix == ".db" else p
+        self.db_path = self.csv_path
+        self._lock_path = self.csv_path.parent / f".{self.csv_path.name}.lock"
+        self.csv_path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_header()
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+    @contextmanager
+    def _locked(self):
+        tlock = _get_thread_lock(self.csv_path)
+        with tlock:
+            self.csv_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self._lock_path, "a+", encoding="utf-8") as lock_file:
+                if fcntl is not None:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    if fcntl is not None:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
-    def _init_db(self) -> None:
-        with self._connect() as conn:
-            conn.executescript(SCHEMA)
+    def _ensure_header(self) -> None:
+        with self._locked():
+            if not self.csv_path.exists() or self.csv_path.stat().st_size == 0:
+                self._write_rows_unlocked([])
+
+    def _read_rows_unlocked(self) -> list[dict[str, str]]:
+        if not self.csv_path.exists() or self.csv_path.stat().st_size == 0:
+            return []
+        with open(self.csv_path, "r", newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            return [dict(row) for row in reader if row.get("observed_at")]
+
+    def _write_rows_unlocked(self, rows: list[dict[str, object]]) -> None:
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{self.csv_path.stem}_", suffix=".tmp", dir=self.csv_path.parent
+        )
+        try:
+            with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=WEATHER_COLUMNS)
+                writer.writeheader()
+                for row in rows:
+                    writer.writerow({col: row.get(col, "") for col in WEATHER_COLUMNS})
+            os.replace(tmp_name, self.csv_path)
+        except BaseException:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
 
     def insert_reading(
         self,
@@ -49,54 +103,71 @@ class WeatherStore:
         humidity_pct: float,
         source: str,
     ) -> None:
+        if source not in ("openmeteo", "board"):
+            raise ValueError(f"invalid weather source: {source}")
         ts = floor_hour(observed_at)
-
-        with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO readings (observed_at, temperature_c, humidity_pct, source)
-                VALUES (?, ?, ?, ?)
-                """,
-                (ts.isoformat(), float(temperature_c), float(humidity_pct), source),
-            )
+        new_row = {
+            "observed_at": ts.isoformat(),
+            "temperature_c": repr(float(temperature_c)),
+            "humidity_pct": repr(float(humidity_pct)),
+            "source": source,
+        }
+        with self._locked():
+            need_header = not self.csv_path.exists() or self.csv_path.stat().st_size == 0
+            with open(self.csv_path, "a", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=WEATHER_COLUMNS)
+                if need_header:
+                    writer.writeheader()
+                writer.writerow(new_row)
 
     def insert_openmeteo_batch(self, hourly: pd.DataFrame) -> int:
-        count = 0
-        with self._connect() as conn:
+        with self._locked():
+            existing = self._read_rows_unlocked()
+            board_hours = {
+                row["observed_at"] for row in existing if row.get("source") == "board"
+            }
+
+            incoming: dict[str, dict[str, str]] = {}
+            count = 0
             for ts, row in hourly.iterrows():
-                ts = floor_hour(pd.Timestamp(ts))
-                iso = ts.isoformat()
-                board_exists = conn.execute(
-                    "SELECT 1 FROM readings WHERE observed_at = ? AND source = 'board' LIMIT 1",
-                    (iso,),
-                ).fetchone()
-                if board_exists:
+                ts_norm = floor_hour(pd.Timestamp(ts))
+                iso = ts_norm.isoformat()
+                if iso in board_hours:
                     continue
-                conn.execute(
-                    "DELETE FROM readings WHERE observed_at = ? AND source = 'openmeteo'",
-                    (iso,),
-                )
-                conn.execute(
-                    """
-                    INSERT INTO readings (observed_at, temperature_c, humidity_pct, source)
-                    VALUES (?, ?, ?, 'openmeteo')
-                    """,
-                    (iso, float(row[TEMP_COL]), float(row[HUM_COL])),
-                )
+                incoming[iso] = {
+                    "observed_at": iso,
+                    "temperature_c": repr(float(row[TEMP_COL])),
+                    "humidity_pct": repr(float(row[HUM_COL])),
+                    "source": "openmeteo",
+                }
                 count += 1
-        return count
+
+            kept = [
+                row
+                for row in existing
+                if not (row.get("source") == "openmeteo" and row.get("observed_at") in incoming)
+            ]
+            kept.extend(incoming.values())
+            self._write_rows_unlocked(kept)
+            return count
 
     def load_raw_readings(self) -> pd.DataFrame:
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT observed_at, temperature_c, humidity_pct, source FROM readings ORDER BY observed_at"
-            ).fetchall()
+        with self._locked():
+            rows = self._read_rows_unlocked()
         if not rows:
             return pd.DataFrame(columns=[TEMP_COL, HUM_COL, "source"])
 
-        df = pd.DataFrame([dict(r) for r in rows])
-        df["observed_at"] = df["observed_at"].map(lambda value: pd.Timestamp(value).tz_convert(TIMEZONE))
-        return df
+        parsed = [
+            {
+                "observed_at": pd.Timestamp(r["observed_at"]).tz_convert(TIMEZONE),
+                "temperature_c": float(r["temperature_c"]),
+                "humidity_pct": float(r["humidity_pct"]),
+                "source": r["source"],
+            }
+            for r in rows
+        ]
+        df = pd.DataFrame(parsed)
+        return df.sort_values("observed_at").reset_index(drop=True)
 
     def to_hourly_dataframe(self) -> pd.DataFrame:
         raw = self.load_raw_readings()

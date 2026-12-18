@@ -3,8 +3,16 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 MODELS_DIR = PROJECT_ROOT / "models"
-WEATHER_DB_PATH = DATA_DIR / "weather.db"
-BRAIN_DB_PATH = DATA_DIR / "brain.db"
+
+WEATHER_CSV_PATH = DATA_DIR / "weather.csv"
+WEATHER_DB_PATH = WEATHER_CSV_PATH
+
+BRAIN_ORDERS_CSV_PATH = DATA_DIR / "orders.csv"
+BRAIN_COMPONENTS_CSV_PATH = DATA_DIR / "components.csv"
+BRAIN_TELEMETRY_CSV_PATH = DATA_DIR / "telemetry.csv"
+BRAIN_EVENTS_CSV_PATH = DATA_DIR / "events.csv"
+BRAIN_DB_PATH = DATA_DIR / "brain.csv"
+
 CAMERA_DIR = DATA_DIR / "camera"
 ALERT_COMPONENT = "alarme"
 

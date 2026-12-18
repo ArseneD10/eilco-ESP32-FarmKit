@@ -10,7 +10,9 @@ enum RpcActionType : uint8_t {
     RPC_SET_OUTPUT = 1,
     RPC_ALERT = 2,
     RPC_PONG = 3,
-    RPC_UNKNOWN = 4
+    RPC_SET_MODE = 4,
+    RPC_SYSTEM = 5,
+    RPC_UNKNOWN = 6
 };
 
 struct RpcResponse {
@@ -20,6 +22,8 @@ struct RpcResponse {
     char name[24] = {0};
     bool has_on = false;
     bool on = false;
+    char mode[16] = {0};
+    char action[24] = {0};
     char reason[32] = {0};
     char detail[64] = {0};
     bool has_forecast = false;

@@ -46,7 +46,9 @@ bool appendFmt(char* buf, size_t buf_len, size_t* pos, const char* fmt, ...) {
     return true;
 }
 
-}  // namespace
+}
+
+// --- Filtre moyenne glissante humidité du sol ---
 
 void SoilRollingFilter::reset() {
     std::memset(samples_, 0, sizeof(samples_));
@@ -94,6 +96,8 @@ float SoilRollingFilter::percent(int raw_dry, int raw_wet) const {
     return std::max(0.0f, std::min(100.0f, pct));
 }
 
+// --- Journal circulaire d'événements ---
+
 const char* eventTypeName(EventType type) {
     switch (type) {
         case EVT_BOOT: return "BOOT";
@@ -121,6 +125,8 @@ const char* eventTypeName(EventType type) {
         case EVT_DOOR_CLOSE: return "DOOR_CLOSE";
         case EVT_RPC_SET_OUTPUT: return "RPC_SET_OUTPUT";
         case EVT_RPC_ERROR: return "RPC_ERROR";
+        case EVT_MODE_AUTO: return "MODE_AUTO";
+        case EVT_SYSTEM_ACTION: return "SYSTEM_ACTION";
     }
     return "UNKNOWN";
 }
@@ -169,6 +175,8 @@ bool EventRingBuffer::getOldest(size_t index, FarmEvent* out) const {
     *out = items_[pos];
     return true;
 }
+
+// --- Statistiques et rapport nocturne ---
 
 void NightReportStats::reset(int64_t epoch_s) {
     active = true;
@@ -286,6 +294,8 @@ size_t NightReportStats::formatNightReport(
     return pos;
 }
 
+// --- Contrôleur principal (FarmController) ---
+
 float FarmController::mapPercentClamped(int raw, int raw_min, int raw_max) {
     if (raw_min == raw_max) {
         return 0.0f;
@@ -397,7 +407,7 @@ void FarmController::updateSensors(const SensorSnapshot& raw, uint32_t now_ms, i
     sensors_.distance_cm = raw.distance_cm;
     sensors_.pir_raw = raw.pir_raw;
 
-    // Hystérésis niveau d'eau (SEUIL_BAS < 20 % / SEUIL_HAUT >= 35 %)
+    // Hystérésis niveau d'eau
     if (!water_low_ && sensors_.water_pct < cfg_.water_level_low_pct) {
         water_low_ = true;
         water_low_muted_ = false;
@@ -445,7 +455,7 @@ void FarmController::updateSensors(const SensorSnapshot& raw, uint32_t now_ms, i
         }
     }
 
-    // Surveillance températures anormales (FC2) et statistiques nocturnes
+    // Températures anormales et statistiques nocturnes
     if (valid_dht) {
         if (night_mode_) {
             night_report_.recordClimate(raw.temperature_c, raw.humidity_pct);
@@ -500,7 +510,7 @@ void FarmController::step(uint32_t now_ms, int64_t epoch_s, bool server_online) 
         !server_online &&
         (static_cast<uint32_t>(now_ms - last_server_online_ms_) >= cfg_.server_offline_threshold_ms);
 
-    // Expiration des cooldowns (arithmétique non signée anti-débordement millis())
+    // Expiration des cooldowns
     if (pump_cooldown_active_ &&
         static_cast<uint32_t>(now_ms - pump_cooldown_start_ms_) >= cfg_.pump_cooldown_ms) {
         pump_cooldown_active_ = false;
@@ -544,9 +554,6 @@ void FarmController::step(uint32_t now_ms, int64_t epoch_s, bool server_online) 
         bool next_pump = outputs_.pompe;
         if (pump_override_active_) {
             next_pump = pump_override_target_;
-            if (!pump_override_target_ && has_sensor_data_ && sensors_.soil_pct >= cfg_.soil_wet_stop_pct) {
-                pump_override_active_ = false;
-            }
         } else if (has_sensor_data_) {
             bool rain_blocks = cfg_.skip_auto_irrigation_on_rain && raining_;
             if (!outputs_.pompe) {
@@ -728,6 +735,91 @@ void FarmController::setAlarmArmed(bool armed, uint32_t now_ms, int64_t epoch_s)
     );
 }
 
+void FarmController::clearManualOverride(const char* name, uint32_t now_ms, int64_t epoch_s) {
+    if (!name || name[0] == '\0') {
+        return;
+    }
+    if (std::strcmp(name, "all") == 0) {
+        pump_override_active_ = false;
+        led_override_active_ = false;
+        fan_override_active_ = false;
+        door_override_active_ = false;
+        remote_server_alarm_ = false;
+        local_pir_alarm_ = false;
+        outputs_.alarme = false;
+        alarm_reason_[0] = '\0';
+        alarm_armed_ = true;
+        updateSoundMode();
+        events_.push(epoch_s, now_ms, EVT_MODE_AUTO, 0.0f, "all");
+        return;
+    }
+    if (std::strcmp(name, "pompe") == 0) {
+        pump_override_active_ = false;
+        events_.push(epoch_s, now_ms, EVT_MODE_AUTO, 0.0f, "pompe");
+    } else if (std::strcmp(name, "led") == 0) {
+        led_override_active_ = false;
+        events_.push(epoch_s, now_ms, EVT_MODE_AUTO, 0.0f, "led");
+    } else if (std::strcmp(name, "ventilateur") == 0) {
+        fan_override_active_ = false;
+        events_.push(epoch_s, now_ms, EVT_MODE_AUTO, 0.0f, "ventilateur");
+    } else if (std::strcmp(name, "porte") == 0) {
+        door_override_active_ = false;
+        events_.push(epoch_s, now_ms, EVT_MODE_AUTO, 0.0f, "porte");
+    } else if (std::strcmp(name, "alarme") == 0) {
+        remote_server_alarm_ = false;
+        local_pir_alarm_ = false;
+        outputs_.alarme = false;
+        alarm_reason_[0] = '\0';
+        alarm_armed_ = true;
+        updateSoundMode();
+        events_.push(epoch_s, now_ms, EVT_MODE_AUTO, 0.0f, "alarme");
+    }
+}
+
+void FarmController::executeSystemAction(const char* action, uint32_t now_ms, int64_t epoch_s) {
+    if (!action || action[0] == '\0') {
+        return;
+    }
+    if (std::strcmp(action, "arm") == 0) {
+        setAlarmArmed(true, now_ms, epoch_s);
+        events_.push(epoch_s, now_ms, EVT_SYSTEM_ACTION, 1.0f, "arm");
+    } else if (std::strcmp(action, "disarm") == 0) {
+        setAlarmArmed(false, now_ms, epoch_s);
+        events_.push(epoch_s, now_ms, EVT_SYSTEM_ACTION, 0.0f, "disarm");
+    } else if (std::strcmp(action, "ack") == 0) {
+        onButtonLongPress(now_ms, epoch_s);
+        events_.push(epoch_s, now_ms, EVT_SYSTEM_ACTION, 0.0f, "ack");
+    } else if (std::strcmp(action, "pir_night") == 0) {
+        cfg_.alarm_pir_only_at_night = true;
+        if (!night_mode_ && local_pir_alarm_) {
+            local_pir_alarm_ = false;
+            outputs_.alarme = remote_server_alarm_;
+            updateSoundMode();
+        }
+        events_.push(epoch_s, now_ms, EVT_SYSTEM_ACTION, 1.0f, "pir_night");
+    } else if (std::strcmp(action, "pir_always") == 0) {
+        cfg_.alarm_pir_only_at_night = false;
+        events_.push(epoch_s, now_ms, EVT_SYSTEM_ACTION, 1.0f, "pir_always");
+    } else if (std::strcmp(action, "stop_all") == 0) {
+        local_pir_alarm_ = false;
+        remote_server_alarm_ = false;
+        outputs_.alarme = false;
+        alarm_reason_[0] = '\0';
+        silence_cooldown_active_ = true;
+        silence_cooldown_start_ms_ = now_ms;
+        pump_override_active_ = true;
+        pump_override_target_ = false;
+        led_override_active_ = true;
+        led_override_target_ = false;
+        fan_override_active_ = true;
+        fan_override_target_ = false;
+        door_override_active_ = true;
+        door_override_target_ = false;
+        updateSoundMode();
+        events_.push(epoch_s, now_ms, EVT_SYSTEM_ACTION, 0.0f, "stop_all");
+    }
+}
+
 void FarmController::applyRpcAction(const RpcResponse& resp, uint32_t now_ms, int64_t epoch_s) {
     if (!resp.status_ok) {
         events_.push(epoch_s, now_ms, EVT_RPC_ERROR, 0.0f, resp.detail);
@@ -742,6 +834,24 @@ void FarmController::applyRpcAction(const RpcResponse& resp, uint32_t now_ms, in
             forecast_.humidity_night_pct = sanitizeFloat(resp.humidity_night_pct, 0.0f);
             copyTruncated(forecast_.cycle_date, sizeof(forecast_.cycle_date), resp.cycle_date);
         }
+        return;
+    }
+
+    if (resp.type == RPC_SET_MODE) {
+        if (std::strcmp(resp.mode, "auto") != 0 || resp.name[0] == '\0') {
+            events_.push(epoch_s, now_ms, EVT_RPC_ERROR, 0.0f, "set_mode_invalide");
+            return;
+        }
+        clearManualOverride(resp.name, now_ms, epoch_s);
+        return;
+    }
+
+    if (resp.type == RPC_SYSTEM) {
+        if (resp.action[0] == '\0') {
+            events_.push(epoch_s, now_ms, EVT_RPC_ERROR, 0.0f, "system_invalide");
+            return;
+        }
+        executeSystemAction(resp.action, now_ms, epoch_s);
         return;
     }
 
@@ -867,6 +977,13 @@ FarmStatusMeta FarmController::statusMeta() const {
     meta.water_low = water_low_;
     meta.alarm_armed = alarm_armed_;
     meta.irrigation_count = irrigation_count_total_;
+    meta.manual_pompe = pump_override_active_;
+    meta.manual_led = led_override_active_;
+    meta.manual_ventilateur = fan_override_active_;
+    meta.manual_porte = door_override_active_;
+    meta.pir_only_at_night = cfg_.alarm_pir_only_at_night;
+    meta.pump_cooldown = pump_cooldown_active_;
+    meta.temp_anomaly = temp_anomaly_;
     return meta;
 }
 
