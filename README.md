@@ -153,6 +153,12 @@ Aucune base SQLite (`.db`) n’est utilisée : toute la persistance serveur repo
 
 Le firmware complet pour la carte ESP32 PLUS du kit Keyestudio KS0567 se trouve dans [`firmware/smart_farm/smart_farm.ino`](firmware/smart_farm/smart_farm.ino).
 
+Authors:
+Ducrocq Arsène
+Mohammed Ibrahim Chahed
+Boulal Mehdi
+
+
 - **Documentation, brochage complet et étalonnage** : [firmware/README.md](firmware/README.md)
 - **Plan de validation T01 à T12** : [firmware/docs/TESTS_T01_T12.md](firmware/docs/TESTS_T01_T12.md)
 - **Composants exposés dans `components`** : `alarme`, `pompe`, `led`, `ventilateur`, `porte` (compatibles `POST /rpc` `set_output`, `alert`, `set_mode`, `system` et commandes Telegram `/menu`, `/pompe`, `/set`, `/alert`, avec sécurités locales eau `< 20 %`, temporisation pompe `60 s` et repli autonome hors Wi-Fi après `10 s`).
