@@ -2,6 +2,11 @@
 
 Le Mac est le cerveau. La carte Arduino mesure, demande quoi faire, puis exécute. Un chat Telegram ou Slack pourra donner les mêmes ordres, parce que tout passe par un seul contrat : un nom de fonction et des arguments.
 
+## Auteurs
+Ducrocq Arsène (Eilco)
+Mohammed Ibrahim Chahed (Eilco)
+Boulal Mehdi (Eilco)
+
 ## Objectif
 
 Sortir la décision de la carte. À chaque cycle, la carte envoie les mesures des capteurs et l’état réel de chaque composant, puis reçoit l’action à appliquer. Le cerveau compare cet état à l’ordre prévu : si le relais, la LED ou l’alarme est déjà dans l’état demandé, l’action n’est pas renvoyée. Les modèles (image, température et humidité de la nuit) et, plus tard, les messages de chat, ne font qu’alimenter ce même registre.
@@ -152,11 +157,6 @@ Aucune base SQLite (`.db`) n’est utilisée : toute la persistance serveur repo
 ## Firmware ESP32 (Keyestudio KS0567)
 
 Le firmware complet pour la carte ESP32 PLUS du kit Keyestudio KS0567 se trouve dans [`firmware/smart_farm/smart_farm.ino`](firmware/smart_farm/smart_farm.ino).
-
-Authors:
-Ducrocq Arsène
-Mohammed Ibrahim Chahed
-Boulal Mehdi
 
 
 - **Documentation, brochage complet et étalonnage** : [firmware/README.md](firmware/README.md)
